@@ -1,5 +1,5 @@
 
-name: Build LuxuryRTP
+name: Build LuxuryRTP 1.0.1
 
 on:
   workflow_dispatch:
@@ -21,11 +21,28 @@ jobs:
       - name: Extract LuxuryRTP Source
         run: |
           mkdir -p source
-          unzip -o LuxuryRTP-source.zip -d source
-          test -f source/LuxuryRTP/build.gradle
+          unzip -o LuxuryRTP-1.0.1-source.zip -d source
+
+          echo "Checking project files..."
+          find source -maxdepth 3 -type f | head -100
+
+      - name: Locate Gradle Project
+        id: project
+        run: |
+          BUILD_FILE=$(find source -name build.gradle -o -name build.gradle.kts | head -1)
+
+          if [ -z "$BUILD_FILE" ]; then
+            echo "Gradle build file not found!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Project directory: $PROJECT_DIR"
 
       - name: Setup Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
@@ -36,14 +53,15 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build LuxuryRTP
-        working-directory: source/LuxuryRTP
+        working-directory: ${{ steps.project.outputs.dir }}
         run: |
           gradle clean build --no-daemon
 
-      - name: Collect JAR
+      - name: Collect Plugin JAR
         run: |
           mkdir -p output
-          find source/LuxuryRTP/build/libs \
+
+          find "${{ steps.project.outputs.dir }}/build/libs" \
             -maxdepth 1 \
             -type f \
             -name "*.jar" \
@@ -51,12 +69,17 @@ jobs:
             ! -name "*-javadoc.jar" \
             -exec cp {} output/ \;
 
-          test -n "$(ls -A output)"
+          if [ -z "$(ls -A output)" ]; then
+            echo "ERROR: Plugin JAR not found!"
+            exit 1
+          fi
 
-      - name: Upload LuxuryRTP
+          ls -lh output/
+
+      - name: Upload LuxuryRTP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LuxuryRTP-1.0.0
+          name: LuxuryRTP-1.0.1
           path: output/*.jar
           if-no-files-found: error
           retention-days: 14
