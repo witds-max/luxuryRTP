@@ -1,0 +1,115 @@
+
+name: Build LuxuryRTP 1.0.2
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract LuxuryRTP Source
+        run: |
+          mkdir -p source
+
+          ZIP_FILE="LuxuryRTP-1.0.1-source.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Source ZIP not found!"
+            exit 1
+          fi
+
+          unzip -o "$ZIP_FILE" -d source
+
+          echo "=== EXTRACTED FILES ==="
+          find source -maxdepth 4 -type f | head -100
+
+      - name: Locate Gradle Project
+        id: project
+        run: |
+          BUILD_FILE=$(find source -type f \( \
+            -name "build.gradle" -o \
+            -name "build.gradle.kts" \
+          \) | head -1)
+
+          if [ -z "$BUILD_FILE" ]; then
+            echo "ERROR: build.gradle not found!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Fix ProtocolLib Dependency
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          echo "Fixing ProtocolLib dependency..."
+
+          find . -type f \( \
+            -name "build.gradle" -o \
+            -name "build.gradle.kts" \
+          \) -exec sed -i \
+            's/com\.comphenix\.protocol:ProtocolLib/net.dmulloy2:ProtocolLib/g' {} +
+
+          echo "=== CHECK DEPENDENCY ==="
+          grep -Rni "ProtocolLib" . \
+            --include="build.gradle" \
+            --include="build.gradle.kts" || true
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build LuxuryRTP
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          gradle clean build --no-daemon
+
+      - name: Collect Plugin JAR
+        run: |
+          mkdir -p output
+
+          find "${{ steps.project.outputs.dir }}/build/libs" \
+            -maxdepth 1 \
+            -type f \
+            -name "*.jar" \
+            ! -name "*-sources.jar" \
+            ! -name "*-javadoc.jar" \
+            -exec cp {} output/ \;
+
+          if [ -z "$(ls -A output)" ]; then
+            echo "ERROR: Plugin JAR not found!"
+            exit 1
+          fi
+
+          echo "=== BUILD RESULT ==="
+          ls -lh output/
+
+      - name: Upload LuxuryRTP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuxuryRTP-1.0.2
+          path: output/*.jar
+          if-no-files-found: error
+          retention-days: 14
