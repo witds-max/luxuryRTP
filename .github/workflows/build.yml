@@ -20,52 +20,40 @@ jobs:
 
       - name: Extract LuxuryRTP Source
         run: |
-          if [ -f "LuxuryRTP-source.zip" ]; then
-            mkdir -p source
-            unzip -o LuxuryRTP-source.zip -d source
-          else
-            echo "LuxuryRTP-source.zip tidak ditemukan!"
-            exit 1
-          fi
+          mkdir -p source
+          unzip -o LuxuryRTP-source.zip -d source
+          test -f source/LuxuryRTP/build.gradle
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
 
-      - name: Grant Gradle Permission
-        run: |
-          chmod +x source/gradlew 2>/dev/null || true
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
 
-      - name: Build Plugin
-        working-directory: source
+      - name: Build LuxuryRTP
+        working-directory: source/LuxuryRTP
         run: |
-          if [ -f "./gradlew" ]; then
-            ./gradlew clean build
-          elif [ -f "./mvnw" ]; then
-            chmod +x ./mvnw
-            ./mvnw clean package
-          else
-            echo "Gradle atau Maven wrapper tidak ditemukan!"
-            exit 1
-          fi
+          gradle clean build --no-daemon
 
       - name: Collect JAR
         run: |
           mkdir -p output
-          find source -type f -name "*.jar" \
-            ! -name "*sources.jar" \
-            ! -name "*javadoc.jar" \
+          find source/LuxuryRTP/build/libs \
+            -maxdepth 1 \
+            -type f \
+            -name "*.jar" \
+            ! -name "*-sources.jar" \
+            ! -name "*-javadoc.jar" \
             -exec cp {} output/ \;
 
-          if [ -z "$(ls -A output)" ]; then
-            echo "JAR tidak ditemukan!"
-            exit 1
-          fi
+          test -n "$(ls -A output)"
 
-      - name: Upload LuxuryRTP Artifact
+      - name: Upload LuxuryRTP
         uses: actions/upload-artifact@v4
         with:
           name: LuxuryRTP-1.0.0
